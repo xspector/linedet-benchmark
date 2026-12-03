@@ -61,4 +61,4 @@ python3 check_xspec.py data grat_c1e4_z3_r00000.pha "cal_c1e3_z0.pha{2}"
 
 ## Licence
 
-To be decided.
+BSD 3-Clause; see [`LICENSE`](LICENSE).
