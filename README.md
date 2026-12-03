@@ -59,6 +59,12 @@ agrees to 4e-9 relative in counts and 1e-6 in C on all three responses:
 python3 check_xspec.py data grat_c1e4_z3_r00000.pha "cal_c1e3_z0.pha{2}"
 ```
 
+## Pilot
+
+[`pilot/`](pilot/) has a quick run of one method (ΔC) over the whole grid, to check
+that the Z_A grid spans the detection transition at every response and exposure.
+It does: false-positive rates match α, and detection follows the predicted curve.
+
 ## Licence
 
 BSD 3-Clause; see [`LICENSE`](LICENSE).
