@@ -95,9 +95,10 @@ energy row, with elements below 1e-9 dropped.
   continuum count rate for K = 0.01 and the line count rate per unit line
   flux. The expected counts in any cell are therefore
   mu = T (CONT_RATE + F LINE_RATE_PER_FLUX).
-- Size: the calorimeter is the largest, at ~3 MB per 50 realisations before
-  compression. The full set is a few GB raw and much smaller gzipped. It
-  belongs on Zenodo, not in any code repository.
+- Size: the calorimeter is the largest, at 64 kB per realisation before
+  compression. The full set is 5.4 GB raw, 2.3 GB gzipped and 0.30 GB with
+  xz (section 9, question 6). It belongs on Zenodo, not in any code
+  repository.
 
 ## 6. Statistic and fitting rules
 
@@ -193,11 +194,42 @@ p_value, threshold, detected, F_hat, F_lo, F_hi, wall_s, n_eval`
    alongside or instead?
 3. Are the 1e2-count cells useful? (CCD lines there need keV equivalent
    widths.)
+   *Measured 2026-12-04 (pilot, M1, V2, 200 realisations; 1000 at Z_A = 0):*
+   at Z_A = 3 the line is only 2.4 (CCD), 2.3 (calorimeter) and 3.3
+   (grating) counts, with EW 3.2 keV, 404 eV and 35 eV. At the null ΔC = 0
+   in 85%, 85% and 69% of realisations (asymptotically 50%), and false
+   positives stay at or below α (0.001–0.002 at α = 0.0027, 0.040–0.043 at
+   α = 0.05). Detection falls well below the asymptotic Φ(Z_A − z_α): at
+   Z_A = 3 and α = 0.05 it is 0.71, 0.76 and 0.84 against 0.91 (0.82–0.85
+   at 1e3 counts). So these cells are where the asymptotic p-values stop
+   holding, which is where methods should differ most; the CCD cells there
+   are physically unrealistic (keV equivalent widths), the calorimeter and
+   grating cells less so. One option is to keep 1e2 for the calorimeter
+   and grating only.
 4. Is the grating line at Ne X Lyα (1.02 keV) right, or should it be
    O VIII (0.65 keV), where the area is lower?
+   *Measured 2026-12-04:* an O VIII Lyα (18.969 Å) grating grid, built
+   with the same responses and seeds, needs about twice the line flux of
+   Ne X for the same Z_A but 20–25% smaller equivalent widths (Z_A = 3:
+   28, 6.4, 1.7, 0.51 eV against 35, 8.3, 2.3, 0.69 eV from 1e2 to 1e5
+   counts) and about 20% fewer line counts. Detection fractions (pilot M1,
+   V2) agree with Ne X in all 28 cells, the largest difference 1.7σ. The
+   Z_A grid absorbs the choice of energy, so the choice can be made on
+   astrophysical grounds alone.
 5. Should there be one shared file set (this proposal), or should each code
    also simulate its own as a second check?
 6. Hosting: Zenodo, with a DOI, for the full set?
+   *Measured 2026-12-04:* the full set (84 cells, 1000 realisations, 10 000
+   per null cell) is 5.4 GB as FITS, 2.3 GB gzipped and 0.30 GB with xz,
+   well inside Zenodo's 50 GB per record. The calorimeter is 76% of the raw
+   size and 94% of the gzipped size, almost all of that in the per-row
+   `CHANNEL` vectors, which gzip's 32 kB window cannot see repeating; xz's
+   window can. `CHANNEL` cannot be dropped: XSPEC reads the files without
+   it, but Sherpa requires it. Options: publish `.pha.gz` files (2.3 GB, which XSPEC
+   and most FITS readers open directly), or one `.tar.xz` per response
+   (0.30 GB, unpacked before use). Generating the whole set takes a few
+   minutes, so `make_linedet.py all` remains an alternative to downloading
+   it.
 7. Are the priors in section 6.1 acceptable? In particular, should F_max
    scale with the cell (as proposed), or be one physical flux for every
    cell of a response?
