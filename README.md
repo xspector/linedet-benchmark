@@ -78,7 +78,10 @@ It does: false-positive rates match α, and detection follows the predicted curv
 
 [`xspec/`](xspec/) runs methods M1-M8 with PyXspec and writes the section 8 result
 CSV; its `roc.py` computes M7 (calibrated thresholds, power, ROC) from any
-code's CSV. Draft: its priors are not yet in the spec.
+code's CSV. Draft: its priors are proposed in spec section 6.1.
+[`xspec/m1m3/`](xspec/m1m3/) has the first multi-method results: M1–M3 over the
+whole grid. Calibrated on the null cells the three methods are equally powerful;
+only ΔC's own p-value is right at every count level.
 
 ## Licence
 

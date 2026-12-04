@@ -118,7 +118,18 @@ class Spectrum:
 
     def fit(self):
         if self.nfree() > 0:           # with nothing free the statistic is
-            xspec.Fit.perform()        # already current after the last change
+            try:                       # already current after the last change
+                xspec.Fit.perform()
+            except Exception as e:
+                # LM pegs a parameter whose curvature is zero -- under cstat,
+                # F when every channel under the line has 0 counts -- and when
+                # that was the only free parameter it stops with "No variable
+                # parameters" instead of returning the bound, which is the
+                # optimum there (dC/dF > 0).  Recompute C at the pegged value.
+                if "No variable parameters" not in str(e):
+                    raise
+                p = self.m(P_F)
+                p.values = p.values[0]
         return xspec.Fit.statistic
 
     def fit_pair(self):
