@@ -110,9 +110,35 @@ energy row, with elements below 1e-9 dropped.
 - **Null:** F = 0. **Alternative:** F >= 0 (on its boundary at the null).
   Methods that need an unbounded F (for example norm/sigma with a symmetric
   error) say so and report what they used.
+- **Fit order:** fit the null first, then start the alternative from the
+  null's best fit with a small positive F. This avoids an alternative that
+  stops above the null (section 7).
 - **Two variants:** V1 with the continuum fixed at the truth, and V2 with
   Gamma and K free. V1 isolates the line test; V2 is what people actually
   do.
+
+### 6.1 Priors for the Bayesian methods (PROPOSED, 2026-12-04)
+
+The posterior tail, the Bayes factor and the LOO comparison depend on the
+priors, so all codes need the same ones. The proposal below is what the
+XSPEC driver (`xspec/run_xspec.py`) uses today:
+
+| parameter | prior | range |
+|---|---|---|
+| power-law norm K (V2) | Jeffreys (uniform in ln K) | [K_true/10, 10 K_true] |
+| photon index Gamma (V2) | uniform | [0, 4] |
+| line flux F | uniform | [0, F_max] for the Bayes factor and LOO; [−F_max, F_max] for the posterior tail P(F ≤ 0) |
+
+- F_max = 3 × the line flux of the Z_A = 7 cell **with the same response and
+  exposure** (`grid.json`). The prior therefore scales with the cell, as
+  the grid does.
+- In V1, K and Gamma are fixed at the truth and only F has a prior.
+- The Bayes factor depends directly on F_max: for a weak line ln B changes
+  by about −ln 2 each time F_max is doubled. That is why the Bayes-factor
+  method has no nominal threshold here and is compared only after
+  calibration on the null cells.
+- The same ranges are the parameter limits for the maximum-likelihood fits,
+  so all methods see one parameter space.
 
 ## 7. P1 parity check (before any detection numbers)
 
@@ -124,13 +150,28 @@ parameters at the truth:
 
 Only then compare best fits (L2), intervals (L3) and ln Z (L4).
 
-XSPEC's result, from `check_xspec.py` on all three responses, type I and
-type II:
+Results from `check_xspec.py` (XSPEC 13.1 development) and `check_sherpa.py`
+(Sherpa 4.19.0) on the sample spectra: all three responses, type I and type II
+(2026-12-04):
 
-| check | worst disagreement |
-|---|---|
-| L0 folded counts | 4e−9 relative (the float32 matrix) |
-| L1 C at the truth | 1e−6 absolute |
+| check | XSPEC | Sherpa |
+|---|---|---|
+| L0 folded counts | 4e−9 relative (the float32 matrix) | 5e−14 relative |
+| L1 C at the truth | 1e−6 absolute | 1e−12 absolute |
+| ΔC, continuum free (V2) | — | equal to XSPEC's to 1e−3 on all 9 spectra |
+
+Two things the codes did differently, both worth knowing before P3:
+
+- **Type II responses.** Sherpa reads a type II file as one spectrum per row
+  but does not attach the response named in the per-row `RESPFILE` and
+  `ANCRFILE` columns; `check_sherpa.py` loads them explicitly. Any code
+  reading the type II files should check that a response is attached.
+- **Starting the alternative fit.** Fit the null first and start the
+  alternative from its best fit (section 6). Sherpa's Levenberg–Marquardt
+  does not move off F = 0 when it starts exactly on that bound, so the
+  alternative needs a positive starting flux; `check_sherpa.py` tries several
+  and keeps the best. Fitted from the truth instead, the alternative can stop
+  above the null (XSPEC, in the pilot).
 
 ## 8. What each code reports
 
@@ -157,3 +198,6 @@ p_value, threshold, detected, F_hat, F_lo, F_hi, wall_s, n_eval`
 5. Should there be one shared file set (this proposal), or should each code
    also simulate its own as a second check?
 6. Hosting: Zenodo, with a DOI, for the full set?
+7. Are the priors in section 6.1 acceptable? In particular, should F_max
+   scale with the cell (as proposed), or be one physical flux for every
+   cell of a response?

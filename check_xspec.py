@@ -6,8 +6,8 @@
 For each spectrum: load it, set powerlaw + gaussian to the cell's truth,
 compare XSPEC's folded model (counts/s/channel) with T*mu from expected.fits,
 and XSPEC's cstat with 2 sum(mu - n + n ln(n/mu)) computed here.  Then fit the
-null (line norm frozen at 0) and the alternative (line norm free, >= 0) with
-the continuum free, and print delta C.
+null (line norm frozen at 0) and then the alternative (line norm free, >= 0,
+started from the null's best fit) with the continuum free, and print delta C.
 """
 import os
 import sys
@@ -51,18 +51,23 @@ for arg in sys.argv[2:]:
     absd = np.max(np.abs(folded - mu))
     good = n > 0
     c_ref = 2.0*np.sum(mu - n) + 2.0*np.sum(n[good]*np.log(n[good]/mu[good]))
-    xspec.Fit.show() if False else None
     c_xs = xspec.Fit.statistic
     # delta C with the continuum free; line E and sigma frozen at truth
     m.gaussian.LineE.frozen = True
     m.gaussian.Sigma.frozen = True
-    m.gaussian.norm.values = [cell["line_flux"], 1e-3*max(cell["line_flux"], 1e-8),
-                              0, 0, 1e10, 1e10]
-    xspec.Fit.perform()
-    c_alt = xspec.Fit.statistic
+    # null first, then the alternative from the null's best fit (P0_SPEC 6)
     m.gaussian.norm.values = [0.0, -1]
     xspec.Fit.perform()
     c_null = xspec.Fit.statistic
+    best = None
+    null = [m.powerlaw.PhoIndex.values[0], m.powerlaw.norm.values[0]]
+    for f0 in (1e-7, 1e-6, 1e-5, 1e-4, 1e-3):
+        m.powerlaw.PhoIndex.values = null[0]
+        m.powerlaw.norm.values = null[1]
+        m.gaussian.norm.values = [f0, 1e-3*f0, 0, 0, 1e10, 1e10]
+        xspec.Fit.perform()
+        best = xspec.Fit.statistic if best is None else min(best, xspec.Fit.statistic)
+    c_alt = min(best, c_null)
     worst = max(worst, abs(c_xs - c_ref))
     print(f"{os.path.basename(arg):28s} L0 max|dmu| {absd:9.2e} (rel {rel:8.2e})"
           f"  L1 C_xs {c_xs:12.5f} C_ref {c_ref:12.5f} d {c_xs - c_ref:+9.2e}"

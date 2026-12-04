@@ -16,6 +16,7 @@ and reporting schema may change. Open questions are in section 9 of the spec.
 | [`P0_SPEC.md`](P0_SPEC.md) | The problem definition: model, responses, grid, files, statistic, parity check, reporting format, open questions |
 | `make_linedet.py` | Writes the responses, the expected counts and the simulated spectra. Needs only NumPy, SciPy and Astropy |
 | `check_xspec.py` | The XSPEC side of the parity check (spec section 7). An example for other codes; needs PyXspec |
+| `check_sherpa.py` | The same check with Sherpa (4.19); needs `sherpa` from pip (on macOS it built from source, which needs FFTW) |
 | `data/` | The three synthetic responses (`ccd`, `cal`, `grat`: RMF + ARF), `expected.fits`, `grid.json`, and a small sample of spectra |
 
 The sample spectra are three pairs of type I files (`<resp>_c1e4_z3_r0000k.pha`:
@@ -57,6 +58,14 @@ agrees to 4e-9 relative in counts and 1e-6 in C on all three responses:
 
 ```sh
 python3 check_xspec.py data grat_c1e4_z3_r00000.pha "cal_c1e3_z0.pha{2}"
+```
+
+Sherpa agrees to 5e-14 in counts and 1e-12 in C, and its ΔC with the continuum free
+equals XSPEC's to 1e-3 on all the sample spectra (spec section 7, which also lists
+two differences in how the codes read type II files and start the fit):
+
+```sh
+python3 check_sherpa.py data grat_c1e4_z3_r00000.pha "cal_c1e3_z0.pha{2}"
 ```
 
 ## Pilot
