@@ -65,6 +65,12 @@ python3 check_xspec.py data grat_c1e4_z3_r00000.pha "cal_c1e3_z0.pha{2}"
 that the Z_A grid spans the detection transition at every response and exposure.
 It does: false-positive rates match α, and detection follows the predicted curve.
 
+## XSPEC driver
+
+[`xspec/`](xspec/) runs methods M1-M8 with PyXspec and writes the section 8 result
+CSV; its `roc.py` computes M7 (calibrated thresholds, power, ROC) from any
+code's CSV. Draft: its priors are not yet in the spec.
+
 ## Licence
 
 BSD 3-Clause; see [`LICENSE`](LICENSE).
