@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """M1-M3 summary: own-p false-positive rate, own-p and calibrated power at Z_A = 3.
 
-    python3 summarise.py GRID.json RESULTS.csv[.gz] summary.json > summary.txt
+    python3 summarise.py GRID.json RESULTS.csv[.gz] [MORE.csv[.gz] ...] summary.json > summary.txt
 
 An M3 row with statistic "error" (no interval) counts as a non-detection.
 The calibrated threshold is the (1 - alpha) quantile of the score in the null
@@ -10,10 +10,10 @@ import csv, gzip, json, math, sys
 import numpy as np
 from collections import defaultdict
 from scipy.stats import norm
-GRID, CSV, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+GRID, CSVS, OUT = sys.argv[1], sys.argv[2:-1], sys.argv[-1]
 g={c["cell"]:c for c in json.load(open(GRID))["cells"]}
 S=defaultdict(list)
-for r in csv.DictReader(gzip.open(CSV, "rt") if CSV.endswith(".gz") else open(CSV)):
+for r in (r for CSV in CSVS for r in csv.DictReader(gzip.open(CSV, "rt") if CSV.endswith(".gz") else open(CSV))):
     c=g[r["cell"]]; err=r["statistic"]=="error"
     sc=-np.inf if err else float(r["value"]); p=1.0 if err else float(r["p_value"])
     S[(r["method"],r["variant"],c["response"],int(c["cont_counts"]),c["z_asimov"])].append((sc,p))

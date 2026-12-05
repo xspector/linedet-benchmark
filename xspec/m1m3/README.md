@@ -1,25 +1,35 @@
-# XSPEC run: M1–M3 over the whole grid (2026-12-04)
+# XSPEC run: M1–M3 over the whole grid (2026-12-04, nulls extended 2026-12-05)
 
 The first multi-method results, for discussion at the 10 Dec meeting. **Draft**, like
 the spec.
 
-- **Grid:** all 84 cells. 200 realisations per cell and 1000 per null (Z_A = 0) cell,
-  realisations 0–199 and 0–999 of the published seeds. V1 and V2.
+- **Grid:** all 84 cells, V1 and V2.
+  - 200 realisations per cell (realisations 0–199 of the published seeds).
+  - **10 000 per null (Z_A = 0) cell**, the number in spec section 5: realisations
+    0–999 in the first run and 1000–9999 added the next day.
 - **Methods:** M1 ΔC (p = ½ P(χ²₁ > ΔC)), M2 `Fit.ftest`, M3 F/σ with σ from the
   ΔC = 1 interval (F unbounded). See [`../README.md`](../README.md).
-- **Code:** XSPEC 13.1 development (`xspec-api`, heasoft `39b54d7c45`), with
-  [`../run_xspec.py`](../run_xspec.py). This is 158 400 result rows from 52 800 fit
-  pairs, about 40 minutes on 6 cores.
+- **Code:** XSPEC 13.1 development (`xspec-api`; heasoft `39b54d7c45`), with
+  [`../run_xspec.py`](../run_xspec.py).
+  - The first run is 158 400 result rows from 52 800 fit pairs, about 40 minutes
+    on 6 cores.
+  - The added nulls are 648 000 rows from 216 000 fit pairs, about 8 hours on 3
+    cores. They were generated as 500-realisation type II files
+    (`make_linedet.py simulate OUT CELL --first K --n 500`), which `run_xspec.py`
+    reads through their `LD_FIRST` keyword. XSPEC reads a whole type II file into
+    memory, and a 10 000-row calorimeter file is 640 MB.
 - **Check:** M1's ΔC equals the pilot's independent NumPy fitter
-  ([`../../pilot`](../../pilot)) on all 52 800 (realisation, variant) pairs. The
-  median difference is 2e−8 and the largest is 1.2e−5.
+  ([`../../pilot`](../../pilot)) on all 52 800 (realisation, variant) pairs of the
+  first run. The median difference is 2e−8 and the largest is 1.2e−5.
 
 | file | what it is |
 |---|---|
-| `m1m3_xspec.csv.gz` | Every row, in the spec section 8 columns |
-| `summary.txt` | Per method, variant, response and exposure: the false-positive rate from the method's own p-value, and the power at Z_A = 3 from its own p-value and from a threshold calibrated on the null cell |
+| `m1m3_xspec.csv.gz` | First run: every row, in the spec section 8 columns |
+| `m1m3_nulls_1000_9999.csv.gz` | Null realisations 1000–9999 of all 12 null cells, same columns |
+| `summary.txt` | Per method, variant, response and exposure: the false-positive rate from the method's own p-value, and the power at Z_A = 3 from its own p-value and from a threshold calibrated on the null cell (10 000 nulls) |
+| `fpr_nulls.txt` | The own-p false-positive rate / α at α = 0.05, 0.01 and 0.0027, with the binomial z of the departure from α |
 | `fpr_own_p.png` | The false-positive rate / α from the summary, for V2 |
-| `summarise.py`, `plot_fpr.py` | Reproduce both: `python3 summarise.py ../../data/grid.json m1m3_xspec.csv.gz summary.json > summary.txt`, then `python3 plot_fpr.py summary.json fpr_own_p.png` |
+| `summarise.py`, `fpr_nulls.py`, `plot_fpr.py` | Reproduce them. `python3 summarise.py ../../data/grid.json m1m3_xspec.csv.gz m1m3_nulls_1000_9999.csv.gz summary.json > summary.txt`, `python3 fpr_nulls.py ../../data/grid.json m1m3_xspec.csv.gz m1m3_nulls_1000_9999.csv.gz > fpr_nulls.txt`, then `python3 plot_fpr.py summary.json fpr_own_p.png` |
 
 ![false-positive rate / alpha](fpr_own_p.png)
 
@@ -27,29 +37,37 @@ the spec.
 
 1. **Once calibrated, the three methods are equally powerful.** With each threshold
    set to the (1 − α) quantile of its own score in the null cell, the power at
-   Z_A = 3 agrees across M1, M2 and M3 in every cell. The median difference is 0.005
-   and the largest is 0.065, against a binomial error of about 0.035 from 200
+   Z_A = 3 agrees across M1, M2 and M3 in every cell. The median spread is 0.005
+   and the largest is 0.050, against a binomial error of about 0.035 from 200
    realisations. For a fixed number of degrees of freedom, F is a monotone function of
    ΔC, and F/σ nearly so. The three methods therefore differ only in how their
    p-values are calibrated.
-2. **M1's own p-value is right.** Its false-positive rate is 0.56–1.26 × α at
-   α = 0.05 and 0.37–1.11 × α at α = 0.0027, over all responses, exposures and both
-   variants. Most of the shortfall below α is at 1e2–1e3 counts, where ΔC = 0 in more
-   than half of the nulls (spec section 9, question 3).
+2. **M1's own p-value is right, or slightly conservative.**
+   - At α = 0.0027 its false-positive rate is 0.48–1.26 × α over all responses,
+     exposures and both variants, and no cell departs from α by more than 2.7σ.
+   - At α = 0.05 it is 0.54–0.97 × α. 10 000 nulls show that the shortfall at
+     1e2–1e3 counts is real (down to −10.6σ, V1 CCD at 1e2). There ΔC = 0 in more
+     than half of the nulls (spec section 9, question 3), and the discrete counts
+     leave ΔC short of its asymptotic tail.
+   - By 1e5 counts it is 0.93–0.97 × α, within 1.5σ of nominal.
 3. **M2, the F-test, is wrong in both directions.**
-   - At high counts it is conservative: about half of α, because the boundary null
+   - At high counts it is conservative: 0.3–0.6 × α, because the boundary null
      makes the true distribution the ½χ²₀ + ½χ²₁ mixture, which it does not account
-     for.
-   - At low counts it is anti-conservative: with 1e2 counts, 11–18% false positives
-     at α = 0.05, and 5–12% at α = 0.0027, which is up to 46 × α.
+     for. At α = 0.05 this is 9–14σ below α in every 1e4 and 1e5 cell.
+   - At low counts it is anti-conservative. With 1e2 counts it gives 2.3–3.8 × α at
+     α = 0.05, 8–13 × α at α = 0.01, and 18–47 × α at α = 0.0027 (the calorimeter
+     is worst: 12.7% false positives where 0.27% are nominal).
    - Its nominal power at low counts is high only because of this.
 4. **M3, F/σ, is very conservative at low counts.**
-   - It gives almost no false positives at 1e2–1e3 counts (at most 0.007 at α = 0.05),
-     and its own-p power at Z_A = 3 and α = 0.0027 is 0–0.14 where the calibrated power
-     is 0.45–0.69.
-   - It reaches nominal only at 1e5 counts.
-   - In 1562 fits (3%) the interval could not be computed. All are V1, 1540 of them at
-     1e2 counts, 1329 at the null. The summary counts them as non-detections.
+   - At 1e2 counts it gives at most 0.02 × α false positives at α = 0.05, and none at
+     all in 10 000 nulls at α = 0.0027. At 1e3 counts it is 0.09–0.31 × α at
+     α = 0.05.
+   - Its own-p power at Z_A = 3 and α = 0.0027 is 0–0.14 at 1e2–1e3 counts, where
+     the calibrated power is 0.47–0.59.
+   - Even at 1e5 counts it is only 0.77–0.88 × α (α = 0.05).
+   - In 13 587 fits the interval could not be computed: 13 354 in the null cells
+     (5.6% of 240 000), all but 2 of them V1 at 1e2–1e3 counts. The summary counts
+     them as non-detections.
 
 ## Notes
 
@@ -61,6 +79,6 @@ the spec.
   above are the same thing, met in `error`. Minuit gets F = 4e−13 with the same C.
   This is an XSPEC defect dating from 2012 and will be fixed there.
 - **Precision.** Power columns come from 200 realisations (±0.035 at 0.5).
-  False-positive rates come from 1000 nulls, which at α = 0.0027 is only about 3
-  expected events (±0.0016), so the right-hand panel is coarse. The spec's 10 000 nulls
-  per cell are what α = 0.0027 needs.
+  False-positive rates come from 10 000 nulls per cell: at α = 0.0027 that is 27
+  expected events (±0.0005, or ±0.19 × α), and at α = 0.05 it is ±0.0022
+  (±0.044 × α).

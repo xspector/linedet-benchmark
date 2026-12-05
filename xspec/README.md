@@ -8,7 +8,8 @@ priors below are not in `P0_SPEC.md` yet, and the method list may change at the
 |---|---|
 | `run_xspec.py` | Fits each realisation with PyXspec and writes one CSV row per (cell, realisation, variant, method), in the `P0_SPEC.md` section 8 columns |
 | `roc.py` | M7: false-positive rates, calibrated thresholds, power, ROC and AUC per method, from **any** code's result CSV |
-| [`m1m3/`](m1m3/) | Results: M1–M3 over the whole grid (2026-12-04), with a summary and what it shows |
+| [`m1m3/`](m1m3/) | Results: M1–M3 over the whole grid (2026-12-04; 10 000 nulls per null cell added 2026-12-05), with a summary and what it shows |
+| [`m4m8/`](m4m8/) | Results: M4–M8 on the 1e3-count cells, 20 realisations (2026-12-05), with the cost of each method |
 
 ## Methods
 

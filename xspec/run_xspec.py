@@ -74,7 +74,7 @@ class Spectrum:
         xspec.AllData.clear()
         xspec.AllModels.clear()
         xspec.AllChains.clear()
-        xspec.AllData(f"{cell['cell']}.pha{{{k + 1}}}")
+        xspec.AllData(f"{cell['cell']}.pha{{{k + 1 - cell.get('ld_first', 0)}}}")
         self.m = xspec.Model("powerlaw + gaussian")
         self.reset()
 
@@ -313,6 +313,9 @@ def m7(s, fp, o):
                 F_hat=x1[2], n_eval=int(r["simulations"]))
 
 
+LOO_BLOCK = 256                        # channels per az.loo call (M8)
+
+
 def pointwise_fixed(s):
     """-0.5 x each channel's cstat term at the current (fixed) model."""
     mu = np.array(s.m.folded(1))*s.cell["exposure"]
@@ -335,15 +338,23 @@ def loo_pointwise(o):
     v = ll[name]
     dim = [d for d in v.dims if d not in ("chain", "draw")][0]
     a = v.values.reshape(-1, v.shape[-1])
-    keep = np.ptp(a, axis=0) > 1e-12*np.maximum(np.abs(a).max(axis=0), 1e-300)
+    # max - min and max|.| from the two column reductions: np.ptp is the same
+    # max - min, and np.abs(a) would be a temporary as large as the array
+    mx, mn = a.max(axis=0), a.min(axis=0)
+    keep = mx - mn > 1e-12*np.maximum(np.maximum(np.abs(mx), np.abs(mn)), 1e-300)
     out = a[0].copy()                  # the constant channels
-    if keep.any():
-        dt["log_likelihood"] = ll.isel({dim: np.flatnonzero(keep)})
+    del a
+    # PSIS smooths each channel on its own, so blocks of channels give the
+    # same answer as one call; arviz copies its input several times, and one
+    # call on every bin (8000 draws x 16000 bins for cal) peaked at 3.4 GB
+    k = 0.0
+    idx = np.flatnonzero(keep)
+    for i in range(0, idx.size, LOO_BLOCK):
+        blk = idx[i:i + LOO_BLOCK]
+        dt["log_likelihood"] = ll.isel({dim: blk})
         lo = az.loo(dt, pointwise=True)
-        out[keep] = np.asarray(lo.elpd_i).ravel()
-        k = float(np.max(np.asarray(lo.pareto_k)))
-    else:
-        k = 0.0
+        out[blk] = np.asarray(lo.elpd_i).ravel()
+        k = max(k, float(np.max(np.asarray(lo.pareto_k))))
     return out, k
 
 
@@ -403,6 +414,9 @@ def main():
               + ", ".join(missing[:5]) + (" ..." if len(missing) > 5 else ""),
               file=sys.stderr)
         cells = [c for c in cells if c["cell"] not in missing]
+    for c in cells:                    # a file holding realisations K.. (LD_FIRST = K)
+        c["ld_first"] = int(fits.getheader(os.path.join(data, c["cell"] + ".pha"),
+                                           "SPECTRUM").get("LD_FIRST", 0))
     z7 = {(c["response"], c["x"]): c["line_flux"] for c in grid["cells"]
           if c["z_asimov"] == 7}
     methods = o.methods.split(",")
