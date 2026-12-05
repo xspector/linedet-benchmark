@@ -75,9 +75,25 @@ the spec.
   counts, XSPEC's Levenberg–Marquardt fit gets a zero curvature for the line flux and
   pegs it. If that was the only free parameter (V1), `fit` then stops with "No
   variable parameters for fit" instead of returning F = 0, which is the optimum
-  there. `run_xspec.py` now catches this and evaluates C at the bound. The M3 errors
-  above are the same thing, met in `error`. Minuit gets F = 4e−13 with the same C.
-  This is an XSPEC defect dating from 2012 and will be fixed there.
+  there. `run_xspec.py` now catches this and evaluates C at the bound. Minuit gets
+  F = 4e−13 with the same C. This is an XSPEC defect dating from 2012, fixed in
+  heasoft `bcf141b272`, which the 2026-12-05 null runs used.
+- **The M3 interval failures are a related but different case**, and `bcf141b272`
+  does not cure them: the rate was the same in both runs. M3 lets F go negative.
+  With no counts under the line, C falls as F goes slightly negative, to a minimum
+  just below zero (F = −5.3e−6 in `cal_c1e2_z0` realisation 1002, where Minuit
+  agrees), well inside the parameter limits. Two XSPEC defects then combine:
+  - Levenberg–Marquardt sees zero curvature at F = 0 and leaves F there.
+  - `error` finds the lower C and refits. Before that refit, `renorm` scales the free
+    norms by a ratio of counts. Here both count sums are negative, so the ratio
+    (+123) looks valid, and it sends F to −6.5e−4. The refit stops worse
+    (C = 828.9 against 799.8), and `error` fails.
+
+  Both are fixed in XSPEC development (heasoft `8749f7be3a`: a line search finds the
+  interior minimum; `f4356da066`: `renorm` applies a count ratio only when both sums
+  are positive; `1258ca40a9` and `bd7e439e76`: `error` restores the best fit if a
+  refit ends worse). The rows here were not re-run with them. F̂ is at or below zero
+  either way, so these fits are non-detections, as the summary counts them.
 - **Precision.** Power columns come from 200 realisations (±0.035 at 0.5).
   False-positive rates come from 10 000 nulls per cell: at α = 0.0027 that is 27
   expected events (±0.0005, or ±0.19 × α), and at α = 0.05 it is ±0.0022
