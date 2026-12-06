@@ -94,6 +94,15 @@ the spec.
   are positive; `1258ca40a9` and `bd7e439e76`: `error` restores the best fit if a
   refit ends worse). The rows here were not re-run with them. F̂ is at or below zero
   either way, so these fits are non-detections, as the summary counts them.
+- **1478 M3 intervals in the first run are wrong but not flagged.** In
+  `m1m3_xspec.csv.gz`, 1478 V2 rows have `F_lo` > `F_hi`: `error` returned the line
+  flux's limits (±1.04e−3) in reverse order instead of an interval. 1465 of them are at
+  1e2 counts and 1259 are in null cells. The driver took the negative width as no σ
+  and recorded F/σ = 0 with F̂ = 0, so these rows read as valid non-detections. They
+  come from the same zero-count case (heasoft `bcf141b272` fixes this one), and the
+  added nulls, run with it, have none. Re-running realisations 0–19 of every cell with
+  all the fixes gives each of the 41 such rows there a proper interval with F̂ ≤ 0,
+  and no row's detection changes.
 - **Precision.** Power columns come from 200 realisations (±0.035 at 0.5).
   False-positive rates come from 10 000 nulls per cell: at α = 0.0027 that is 27
   expected events (±0.0005, or ±0.19 × α), and at α = 0.05 it is ±0.0022
