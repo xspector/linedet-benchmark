@@ -183,8 +183,11 @@ line cells measure the power lost to it.
   in steps of at most a quarter of the instrument FWHM (ccd 33 eV, cal 1.25 eV,
   grat 0.48 eV; finer than the observed line, so the scan never steps over a
   peak), fitting
-  F >= 0 with the continuum free at each step from the null's best fit; then
-  free E and refit from the best three steps and keep the lowest C. Report
+  F >= 0 with the continuum free at each step (XSPEC starts each step where
+  the one before ended, to a fit tolerance of 1e−3); then free E and refit
+  from the three best local maxima of the ΔC(E) profile and the three best
+  steps, and keep the lowest C. Starts at the three best steps alone can
+  all sit on one peak and miss a second. Report
   the best-fit energy E_hat. A code that uses another search (a global
   optimiser, nested sampling's maximum) states it, and is checked against
   the scan on the sample spectra.
@@ -224,7 +227,12 @@ sigma = E0 × 300/c, so the null cells give the false-alarm rate of the
 wider search and the line cells the power it costs.
 
 - **Width range:** sigma = E × v/c with v from 0 to 3000 km/s. v = 0 is a
-  delta line (XSPEC's `gaussian` with Sigma = 0). The upper end keeps the
+  line of sigma = 1e−6 E (0.3 km/s), which is also the lower limit of a
+  free width. It is not XSPEC's Sigma = 0, a delta line that puts all the
+  flux in the energy bin containing E: on a bin edge (E0 = 6.4 keV is an
+  edge of the `ccd` and `cal` energy grids) the delta differs from the
+  narrow-line limit, which splits the flux, and on one `ccd` line spectrum
+  it raised ΔC by 0.17 (measured 2026-12-10). The upper end keeps the
   line narrow next to the continuum's curvature over the window; a broad
   line (thousands of km/s, the Fe K region of an AGN) is a different
   problem and stays out of round 1.
@@ -236,8 +244,13 @@ wider search and the line cells the power it costs.
   than V3's.
 - **Global maximum:** as in V3, plus a width grid. At each scan energy
   (V4b) or at E0 (V4a), fit F >= 0 at v = 0, 100, 300, 1000 and 3000 km/s,
-  then free the width (and E in V4b) from the best three grid points and
-  keep the lowest C. Report E_hat and sigma_hat.
+  then free the width (and E in V4b) from the three best local maxima of
+  the ΔC grid and its three best points, and keep the lowest C. A start
+  at v = 0 gets a second start at 100 km/s: below the resolution C is flat
+  in the width, and a fit started there does not move (measured
+  2026-12-10: without it the refit stayed at v = 0 on 3 of 5 grating null
+  spectra and 1 of 2 line spectra, 0.14–0.41 below the maximum). Report
+  E_hat and sigma_hat.
 - **Methods:** as in V3. M1 thresholds are calibrated on the null cells.
   M4, M5 and M8 put a uniform prior on v over 0–3000 km/s (and on E over
   the window in V4b). M6 refits with the width free. M9 in V4b is the

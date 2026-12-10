@@ -10,7 +10,18 @@ method), in the P0_SPEC section 8 columns.  M7 (ROC) is not a per-spectrum
 method: it is computed afterwards from these rows (roc.py).
 
 Model: powerlaw + gaussian, line energy and width frozen at the truth.
-V1 freezes the power law at the truth; V2 frees Gamma and K.
+V1 freezes the power law at the truth; V2 frees Gamma and K.  V3 and V4
+(P0_SPEC 6.2, 6.3) free the continuum as V2 does and search for the line:
+  V3   E free in the window, sigma fixed at the truth;
+  V4a  E fixed at E0, sigma = E v/c free, v in 0..3000 km/s;
+  V4b  both free.
+The alternative is the global maximum: a steppar scan over E (V3; V4b at
+each v of VELS, sigma linked to E v/c) or the v grid at E0 (V4a), every
+point fitting F >= 0 and the continuum free, then E and/or sigma freed
+from the three best local maxima of delta C and the three best grid points
+(peaks()); the lowest C is kept.
+Each spectrum's delta-C grid goes to OUT.profiles.npz for M9 (m9.py).
+Under V3/V4 only M1 runs; the others are written as 'skipped'.
 
   M1  delta C = C(null) - C(alt), alt with F >= 0; p = 0.5 P(chi2_1 > dC).
   M2  Fit.ftest on the two C values and dofs (invalid at a boundary, which
@@ -54,9 +65,40 @@ ALPHA = 0.0027                       # 'detected' column; p is the full answer
 Z_ALPHA = norm.isf(ALPHA)
 COLS = ["cell", "realisation", "variant", "code", "code_version", "method",
         "statistic", "value", "p_value", "threshold", "detected", "F_hat",
-        "F_lo", "F_hi", "wall_s", "n_eval"]
+        "F_lo", "F_hi", "E_hat", "sigma_hat", "wall_s", "n_eval"]
 # parameter numbers in "powerlaw + gaussian"
 P_GAM, P_K, P_E, P_SIG, P_F = 1, 2, 3, 4, 5
+C_KMS = 299792.458
+# V3/V4 search window and scan step (a quarter of the instrument FWHM), keV
+WINDOW = {"ccd": (6.0, 7.0, 0.033), "cal": (6.0, 7.0, 0.00125),
+          "grat": (0.95, 1.10, 0.00048)}
+VELS = (0.0, 100.0, 300.0, 1000.0, 3000.0)   # V4 width grid, km/s
+# v = 0 is evaluated as sigma = SIG_FLOOR x E (0.3 km/s), which is also the
+# lower limit of a free sigma.  XSPEC's Sigma = 0 is a delta line that puts
+# all the flux in the energy bin holding E; on a bin edge (E0 = 6.4 keV is
+# one, in the ccd and cal grids) that is not the narrow-line limit, which
+# splits the flux, and on a ccd line spectrum it added 0.17 to delta C.
+SIG_FLOOR = 1e-6
+
+
+def sig_of(e, v):
+    return e*max(v/C_KMS, SIG_FLOOR)
+
+
+def peaks(c, k=3):
+    """Flat indices of the k lowest local minima of the grid c (1-D or 2-D,
+    4-neighbour), then the k lowest points, without repeats.  Three starts
+    at the three lowest points can all sit on one ridge and miss a second
+    peak; the local minima alone can all sit at v = 0 (below)."""
+    a = np.atleast_2d(c)
+    pad = np.pad(a, 1, constant_values=np.inf)
+    lm = np.ones(a.shape, bool)
+    for di, dj in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        lm &= a <= pad[1 + di:1 + di + a.shape[0], 1 + dj:1 + dj + a.shape[1]]
+    order = np.argsort(a, axis=None, kind="stable")
+    first = [int(i) for i in order if lm.flat[i]][:k]
+    return first + [int(i) for i in order[:k] if i not in first]
+SEARCH = ("V3", "V4a", "V4b")
 
 
 def seed_for(cell, k, method):
@@ -80,7 +122,7 @@ class Spectrum:
 
     def reset(self):
         c, m = self.cell, self.m
-        free = self.variant == "V2"
+        free = self.variant != "V1"
         m(P_GAM).values = [c["gamma"], 0.01 if free else -0.01, 0.0, 0.0, 4.0, 4.0]
         m(P_K).values = [c["pl_norm"], 1e-4*c["pl_norm"] if free else -1,
                          c["pl_norm"]/10, c["pl_norm"]/10,
@@ -155,6 +197,120 @@ class Spectrum:
         return c0, d0, c1, xspec.Fit.dof, x1[2], x0, x1
 
 
+    # ------------------------------------------------------ V3/V4 search
+    def egrid(self):
+        lo, hi, st = WINDOW[self.cell["response"]]
+        n = int((hi - lo)/st + 1e-9)          # stays inside the window
+        return lo, st, n
+
+    def set_line(self, e, sig, efree=False, sfree=False, smax=None):
+        """E and sigma at given values, each frozen or free (E within the
+        window, sigma within [SIG_FLOOR x E, smax])."""
+        lo, st, n = self.egrid()
+        pe, ps = self.m(P_E), self.m(P_SIG)
+        if ps.link:
+            ps.untie()
+        pe.values = [e, 0.1*st if efree else -1, lo, lo, lo + n*st, lo + n*st]
+        pe.frozen = not efree
+        bot = min(sig, SIG_FLOOR*e)
+        top = max(smax if smax is not None else sig, sig)
+        ps.values = [sig, 0.1*st if sfree else -1, bot, bot, top, top]
+        ps.frozen = not sfree
+
+    def scan_e(self, x0, f1, v):
+        """steppar over E with F >= 0 and the continuum free, from the null's
+        continuum and one line count, each point started where the one before
+        it ended (steppar current; at fixed E the fit has one minimum), to
+        criticalDelta scan_crit: the best three points are refitted fully.
+        v None: sigma fixed at the truth (V3); else sigma = E v/c (V4b).
+        Returns (C[nE], F[nE])."""
+        lo, st, n = self.egrid()
+        c = self.cell
+        self.set_line(lo, c["line_sigma"] if v is None else sig_of(lo, v),
+                      efree=True, smax=(lo + n*st)*VELS[-1]/C_KMS)
+        if v is not None:
+            self.m(P_SIG).link = f"{sig_of(1.0, v)!r}*p{P_E}"
+        self.setpars(x0)
+        self.line("pos", f1)
+        with SimTolerance(self.scan_crit):
+            xspec.Fit.steppar(f"current nolog {P_E} {lo} {lo + n*st} {n}")
+        cs = np.array(xspec.Fit.stepparResults("statistic"), dtype=float)
+        fs = np.array(xspec.Fit.stepparResults(f"{P_F}"), dtype=float)
+        return cs, fs
+
+    def point_fit(self, x0, f1, e, sig, efree, sfree, smax):
+        """Fit F >= 0 at (e, sig), either frozen or free, from the null's
+        continuum and from one line count; the lower C."""
+        best = None
+        for start in (0.0, f1):
+            self.set_line(e, sig, efree, sfree, smax)
+            self.setpars(x0)
+            self.line("pos", start)
+            cc = self.fit()
+            if best is None or cc < best[0]:
+                best = (cc, self.pars(), self.m(P_E).values[0],
+                        self.m(P_SIG).values[0])
+        return best
+
+    def search(self, fp):
+        """The V3/V4 alternative: grid, then refinement from the three best
+        local maxima of delta C and the three best grid points.  Returns the fit_pair tuple with the alternative
+        replaced, and sets self.found = (E_hat, sigma_hat, profile)."""
+        c0, d0, _, _, _, x0, _ = fp
+        c = self.cell
+        f1 = 1.0/(c["exposure"]*self.line_rate)
+        lo, st, n = self.egrid()
+        egrid = lo + st*np.arange(n + 1)
+        var = self.variant
+        if var == "V3":
+            cs, _ = self.scan_e(x0, f1, None)
+            pts = [(cs[j], egrid[j], None) for j in peaks(cs)]
+            prof = c0 - cs
+            efree, sfree = True, False
+        elif var == "V4a":
+            e0 = c["line_E"]
+            cv = np.array([self.point_fit(x0, f1, e0, sig_of(e0, v), False,
+                                          False, None)[0] for v in VELS])
+            pts = [(cv[i], e0, VELS[i]) for i in peaks(cv)]
+            prof = c0 - cv
+            efree, sfree = False, True
+        else:
+            grid = np.empty((len(VELS), n + 1))
+            for i, v in enumerate(VELS):
+                grid[i], _ = self.scan_e(x0, f1, v)
+            pts = [(grid.flat[q], egrid[q % (n + 1)], VELS[q//(n + 1)])
+                   for q in peaks(grid)]
+            prof = c0 - grid
+            efree, sfree = True, True
+        # A free sigma started at the floor stays there: below the
+        # resolution C is flat in sigma, so LM sees no gradient.  A start at
+        # v = 0 gets a twin at the next width of the grid.
+        starts = []
+        for cg, e, v in pts:
+            for vv in ((v,) if v is None else (v, VELS[1]) if v == 0 else (v,)):
+                if (e, vv) not in starts:
+                    starts.append((e, vv))
+        best = None
+        for e, v in starts:
+            sg = c["line_sigma"] if v is None else sig_of(e, v)
+            smax = e*VELS[-1]/C_KMS
+            for free in (False, True):          # the grid point, then freed
+                r = self.point_fit(x0, f1, e, sg, efree and free,
+                                   sfree and free, smax)
+                if best is None or r[0] < best[0]:
+                    best = r
+        c1, x1, eh, sh = best
+        if c1 > c0:                             # the alternative nests the null
+            c1, x1 = c0, [x0[0], x0[1], 0.0]
+        self.set_line(eh, sh)
+        self.setpars(x1)
+        self.line("pos", x1[2])
+        c1 = self.fit()
+        self.found = (eh if var != "V4a" else "", sh if var != "V3" else "",
+                      prof.astype(np.float32))
+        return c0, d0, c1, xspec.Fit.dof, x1[2], x0, x1
+
+
 def line_rate_per_flux(data, cell):
     with fits.open(os.path.join(data, "expected.fits")) as h:
         return float(np.sum(h[cell["response"].upper()].data["LINE_RATE_PER_FLUX"]))
@@ -165,8 +321,11 @@ def m1(s, fp, o):
     c0, d0, c1, d1, f1 = fp[:5]
     dc = max(c0 - c1, 0.0)
     p = 0.5*chi2.sf(dc, 1) if dc > 0 else 1.0
-    return dict(statistic="dC", value=dc, p_value=p,
-                threshold=chi2.isf(2*ALPHA, 1), detected=int(p < ALPHA), F_hat=f1)
+    r = dict(statistic="dC", value=dc, p_value=p,
+             threshold=chi2.isf(2*ALPHA, 1), detected=int(p < ALPHA), F_hat=f1)
+    if s.variant in SEARCH:            # p is the naive one; M9 corrects it
+        r.update(E_hat=s.found[0], sigma_hat=s.found[1])
+    return r
 
 
 def m2(s, fp, o):
@@ -401,6 +560,8 @@ def main():
     ap.add_argument("--niter", type=int, default=1000, help="M6 simulations")
     ap.add_argument("--sim-crit", type=float, default=0.01,
                     help="M6/M7: criticalDelta for the simulation refits")
+    ap.add_argument("--scan-crit", type=float, default=1e-3,
+                    help="V3/V4: criticalDelta for the grid fits")
     o = ap.parse_args()
 
     data = os.path.abspath(o.data)
@@ -435,6 +596,25 @@ def main():
     if new:
         w.writeheader()
     tmp = tempfile.mkdtemp(prefix="linedet_")
+    prof = {}
+    pfile = os.path.splitext(o.out)[0] + ".profiles.npz"
+
+    def save_profiles():
+        """Profiles of every V3/V4 spectrum, merged into OUT.profiles.npz:
+        key cell/realisation/variant -> delta-C on the grid (V3 [nE], V4a
+        [nv], V4b [nv, nE]); egrid_<resp> and vels give the axes."""
+        if not prof:
+            return
+        old = dict(np.load(pfile)) if os.path.exists(pfile) else {}
+        old.update(prof)
+        for r, (lo, hi, st) in WINDOW.items():
+            old[f"egrid_{r}"] = lo + st*np.arange(int((hi - lo)/st + 1e-9) + 1)
+        old["vels"] = np.array(VELS)
+        tmpf = pfile + ".tmp.npz"
+        np.savez_compressed(tmpf, **old)
+        os.replace(tmpf, pfile)
+        prof.clear()
+
     for cell in cells:
         fmax = o.fmax_factor*z7[(cell["response"], cell["x"])]
         lr = line_rate_per_flux(data, cell)
@@ -443,10 +623,22 @@ def main():
                 t = time.time()
                 s = Spectrum(data, cell, k, var, fmax)
                 s.line_rate = lr
+                s.scan_crit = o.scan_crit
                 fp = s.fit_pair()
+                if var in SEARCH:
+                    fp = s.search(fp)
+                    prof[f"{cell['cell']}/{k}/{var}"] = s.found[2]
                 tfit = time.time() - t
                 for mth in methods:
                     t = time.time()
+                    if var in SEARCH and mth != "M1":
+                        r = dict(statistic="skipped", value="", p_value="",
+                                 threshold=f"{var}: M1 only")
+                        row = dict(cell=cell["cell"], realisation=k, variant=var,
+                                   code="xspec", code_version=version, method=mth)
+                        row.update(r)
+                        w.writerow({c: row.get(c, "") for c in COLS})
+                        continue
                     try:
                         f = {"M1": m1, "M2": m2, "M3": m3, "M6": m6, "M7": m7}.get(mth)
                         r = f(s, fp, o) if f else \
@@ -466,6 +658,7 @@ def main():
                     print(f"{cell['cell']} {k} {var} {mth} {row['statistic']}="
                           f"{row['value']} p={row['p_value']} {row['wall_s']} s",
                           flush=True)
+        save_profiles()
 
 
 if __name__ == "__main__":
