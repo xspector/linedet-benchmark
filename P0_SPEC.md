@@ -1,4 +1,4 @@
-# Line detection benchmark — P0 problem definition (DRAFT 2026-12-03)
+# Line detection benchmark — P0 problem definition (DRAFT 2026-12-03; V3 proposed 2026-12-10)
 
 A proposal for the HEAcit fitting-benchmarking group (next meeting
 10 Dec 2026). The aim is that every code fits **the same files** with **the
@@ -13,13 +13,18 @@ Gaussian line whose energy and width are known; only its strength is
 unknown. The null hypothesis is a line flux of zero, which lies on the
 boundary of the allowed range.
 
+Variant V3 (section 6.2, PROPOSED 2026-12-10) asks the second question: is
+there a line **somewhere in an energy window**? The energy is then a free
+parameter that does not exist under the null, and the look-elsewhere effect
+moves every threshold.
+
 ## 2. Model
 
 | component | parameter | truth | fitted? |
 |---|---|---|---|
 | power law | photon index Gamma | 2.0 | variant V1: fixed; V2: free |
 | power law | norm K (ph/cm^2/s/keV at 1 keV) | 0.01 | V1: fixed; V2: free |
-| Gaussian | line energy E0 | per response (below) | fixed at truth |
+| Gaussian | line energy E0 | per response (below) | V1, V2: fixed at truth; V3: free in a window (section 6.2) |
 | Gaussian | sigma | 300 km/s: sigma = E0 x 300/c | fixed at truth |
 | Gaussian | line flux F (ph/cm^2/s) | per cell (section 4) | free, F >= 0 |
 
@@ -114,9 +119,9 @@ energy row, with elements below 1e-9 dropped.
 - **Fit order:** fit the null first, then start the alternative from the
   null's best fit with a small positive F. This avoids an alternative that
   stops above the null (section 7).
-- **Two variants:** V1 with the continuum fixed at the truth, and V2 with
+- **Variants:** V1 with the continuum fixed at the truth, and V2 with
   Gamma and K free. V1 isolates the line test; V2 is what people actually
-  do.
+  do. V3 (section 6.2) is V2 with the line energy free.
 
 ### 6.1 Priors for the Bayesian methods (PROPOSED, 2026-12-04)
 
@@ -140,6 +145,56 @@ XSPEC driver (`xspec/run_xspec.py`) uses today:
   calibration on the null cells.
 - The same ranges are the parameter limits for the maximum-likelihood fits,
   so all methods see one parameter space.
+
+### 6.2 Variant V3: line energy free (PROPOSED, 2026-12-10)
+
+V3 is V2 with the line energy E free in a window that contains E0. It uses
+the same files as V1 and V2: the line is always simulated at E0, so the
+null cells measure the false-alarm rate of a search over the window, and the
+line cells measure the power lost to it.
+
+| response | window | width | FWHM resolution at E0 | window / FWHM |
+|---|---|---|---|---|
+| `ccd` | 6.0–7.0 keV | 1 keV | 133 eV | ~7.5 |
+| `cal` | 6.0–7.0 keV | 1 keV | 5 eV | 200 |
+| `grat` | 0.95–1.10 keV (11.27–13.05 Å) | 150 eV | 1.9 eV | ~77 |
+
+- The CCD and calorimeter windows match the 6–7 keV window of the
+  working-group study presented on 10 Dec (MOS and X-IFU, jaxspec and nested
+  sampling), so its numbers are a first cross-check: at a false-alarm rate of
+  1e−3 it needed ΔC ≈ 14 (MOS) and ≈ 19 (X-IFU) with E free, against ≈ 9–10
+  with E fixed. The grating window is the same fractional width.
+- The line width stays fixed at its E0 value (sigma = E0 × 300/c), so the
+  model is still one plain Gaussian.
+- **The alternative must reach the global maximum over E.** With E free the
+  likelihood has a local maximum near every upward fluctuation, and a local
+  fit from one start finds the nearest. The rule: scan E across the window
+  in steps of at most FWHM/4 (ccd 33 eV, cal 1.25 eV, grat 0.48 eV), fitting
+  F >= 0 with the continuum free at each step from the null's best fit; then
+  free E and refit from the best three steps and keep the lowest C. Report
+  the best-fit energy E_hat. A code that uses another search (a global
+  optimiser, nested sampling's maximum) states it, and is checked against
+  the scan on the sample spectra.
+- **Methods under V3:**
+  - M1: ΔC as before. Its ½χ²₁ p-value is reported but is known to be wrong
+    here (that is the point of V3); the comparison is on thresholds
+    calibrated on the null cells.
+  - M4, M5, M8: E has a uniform prior over the window, added to section
+    6.1's. ln B then carries the window's Occam penalty, which is why it
+    depends on the window width as it does on F_max.
+  - M6 (simulated p): each simulation refits with E free, so the p-value
+    includes the trials. It is the reference for the analytic corrections.
+  - **M9 (new): ΔC with a look-elsewhere correction.** Gross & Vitells
+    (2010): p(c) ≈ ½P(χ²₁ > c) + N(c0) e^{−(c − c0)/2}, where N(c0) is the
+    mean number of upcrossings of the ΔC(E) profile above a low level c0
+    (c0 = 1), counted from the null cells' scans. Report p and N(c0).
+    Bonferroni (p × window/FWHM) may be reported alongside; it does not
+    depend on c and is known to be crude.
+  - M2 and M3 are not run in V3: the F-test and a symmetric interval on F
+    have no meaning when E is chosen from the data.
+- **Cost:** the scan is about 30 (ccd), 300 (grat) and 800 (cal) fits per
+  spectrum, against 2 in V2. The 10 000-realisation null cells are what V3
+  needs most, because calibrating a false-alarm rate of 1e−3 is the result.
 
 ## 7. P1 parity check (before any detection numbers)
 
@@ -179,11 +234,12 @@ Two things the codes did differently, both worth knowing before P3:
 One CSV row per (cell, realisation, variant, method):
 
 `cell, realisation, variant, code, code_version, method, statistic, value,
-p_value, threshold, detected, F_hat, F_lo, F_hi, wall_s, n_eval`
+p_value, threshold, detected, F_hat, F_lo, F_hi, E_hat, wall_s, n_eval`
 
 - `value` is the method's own number: dC, F, norm/sigma, P(F > 0), ln B, or
   ELPD difference.
 - `p_value` and `threshold` are filled where the method provides them.
+- `E_hat` is the best-fit line energy in V3 (keV), empty in V1 and V2.
 - `detected` is the method's verdict at alpha = 0.05, 0.01 and 0.0027 (three
   rows, or three columns: to be agreed).
 
@@ -233,3 +289,7 @@ p_value, threshold, detected, F_hat, F_lo, F_hi, wall_s, n_eval`
 7. Are the priors in section 6.1 acceptable? In particular, should F_max
    scale with the cell (as proposed), or be one physical flux for every
    cell of a response?
+8. V3 (section 6.2, line energy free): round 1 or round 2? Are the windows
+   right (6–7 keV to match the working-group study, or wider: a 1–10 keV
+   window is closer to how residuals are searched in practice)? Should a
+   later variant also free the line width, as most calorimeter analyses do?
