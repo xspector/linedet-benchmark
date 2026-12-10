@@ -153,11 +153,19 @@ the same files as V1 and V2: the line is always simulated at E0, so the
 null cells measure the false-alarm rate of a search over the window, and the
 line cells measure the power lost to it.
 
-| response | window | width | FWHM resolution at E0 | window / FWHM |
-|---|---|---|---|---|
-| `ccd` | 6.0–7.0 keV | 1 keV | 133 eV | ~7.5 |
-| `cal` | 6.0–7.0 keV | 1 keV | 5 eV | 200 |
-| `grat` | 0.95–1.10 keV (11.27–13.05 Å) | 150 eV | 1.9 eV | ~77 |
+| response | window | width | instrument FWHM at E0 | line FWHM (300 km/s) | observed line FWHM | window / observed FWHM |
+|---|---|---|---|---|---|---|
+| `ccd` | 6.0–7.0 keV | 1 keV | 133 eV | 15.1 eV | 134 eV | ~7.5 |
+| `cal` | 6.0–7.0 keV | 1 keV | 5.0 eV | 15.1 eV | 15.9 eV | ~63 |
+| `grat` | 0.95–1.10 keV (11.27–13.05 Å) | 150 eV | 1.9 eV | 2.4 eV | 3.1 eV | ~49 |
+
+- The number of independent trials goes with the width of the line **as
+  observed**: the instrument FWHM and the line's own FWHM in quadrature.
+  At 300 km/s the line is three times wider than the calorimeter's
+  resolution, so the calorimeter window holds about 63 trials, not the 200
+  that window / instrument FWHM would give (measured 2026-12-10: Bonferroni
+  with 200 overcorrects; Gross–Vitells, which counts upcrossings and needs
+  no width, matches the measured false-alarm rates).
 
 - The CCD and calorimeter windows match the 6–7 keV window of the
   working-group study presented on 10 Dec (MOS and X-IFU, jaxspec and nested
@@ -169,7 +177,9 @@ line cells measure the power lost to it.
 - **The alternative must reach the global maximum over E.** With E free the
   likelihood has a local maximum near every upward fluctuation, and a local
   fit from one start finds the nearest. The rule: scan E across the window
-  in steps of at most FWHM/4 (ccd 33 eV, cal 1.25 eV, grat 0.48 eV), fitting
+  in steps of at most a quarter of the instrument FWHM (ccd 33 eV, cal 1.25 eV,
+  grat 0.48 eV; finer than the observed line, so the scan never steps over a
+  peak), fitting
   F >= 0 with the continuum free at each step from the null's best fit; then
   free E and refit from the best three steps and keep the lowest C. Report
   the best-fit energy E_hat. A code that uses another search (a global
@@ -188,8 +198,8 @@ line cells measure the power lost to it.
     (2010): p(c) ≈ ½P(χ²₁ > c) + N(c0) e^{−(c − c0)/2}, where N(c0) is the
     mean number of upcrossings of the ΔC(E) profile above a low level c0
     (c0 = 1), counted from the null cells' scans. Report p and N(c0).
-    Bonferroni (p × window/FWHM) may be reported alongside; it does not
-    depend on c and is known to be crude.
+    Bonferroni (p × window / observed FWHM, last column above) may be
+    reported alongside; it does not depend on c and is known to be crude.
   - M2 and M3 are not run in V3: the F-test and a symmetric interval on F
     have no meaning when E is chosen from the data.
 - **Cost:** the scan is about 30 (ccd), 300 (grat) and 800 (cal) fits per
