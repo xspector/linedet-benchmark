@@ -249,24 +249,24 @@ wider search and the line cells the power it costs.
 - **Cost:** five widths at every scan energy: about 150 (ccd), 1500 (grat)
   and 4000 (cal) fits per spectrum in V4b, and 5 in V4a.
 - *Measured 2026-12-10 (NumPy pilot, V1 continuum fixed, null cells at 1e4
-  and 1e5 counts, 10 000 realisations; 5 000 for the calorimeter; grid
-  maxima only, so slightly low).* ΔC thresholds at a false-alarm rate of
-  1e−3 (95% range of the calorimeter values about ±2):
+  and 1e5 counts, 10 000 realisations each; grid maxima only, so slightly
+  low).* ΔC thresholds at a false-alarm rate of 1e−3 (95% range about
+  ±1–2):
 
   | response | E and width known | V4a (width free) | V3 (E free) | V4b (both free) |
   |---|---|---|---|---|
   | `ccd` | 8.9–9.5 | 9.3–10.3 | 14.2–17.2 | 14.9–17.7 |
-  | `cal` | 8.0–9.6 | 11.9–12.9 | 17.8–21.2 | 21.5–22.4 |
+  | `cal` | 8.0–9.6 | 11.6–12.1 | 18.4–20.8 | 21.5–22.7 |
   | `grat` | 8.6–9.6 | 10.9–11.4 | 18.2–18.6 | 19.8–20.6 |
 
   - Freeing the width at a known energy costs little for the CCD, whose
     resolution hides it (false-alarm rate at ΔC = 9 is 0.7–1.7 times
-    ½χ²₁), and a factor 2–3.5 for the calorimeter and grating, still below
+    ½χ²₁), and a factor 2.2–3.2 for the calorimeter and grating, still below
     ½χ²₂.
   - With both free, the one-dimensional Gross–Vitells correction (N(c0)
     counted on the width-profiled ΔC(E)) still works for the CCD but
-    underpredicts the false-alarm rate by 1.4–1.9 for the calorimeter and
-    grating, growing with ΔC; its 1e−3 threshold is 0.8–1.6 too low. Hence
+    underpredicts the false-alarm rate by 1.2–2.2 for the calorimeter and
+    grating, growing with ΔC; its 1e−3 threshold is 0.8–1.9 too low. Hence
     the two-dimensional form above.
   - Under the null the best-fit width is mostly at the narrow end
     (v = 0–100 km/s in 70–85% of realisations).
