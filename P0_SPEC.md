@@ -1,4 +1,4 @@
-# Line detection benchmark — P0 problem definition (DRAFT 2026-12-03; V3 proposed 2026-12-10)
+# Line detection benchmark — P0 problem definition (DRAFT 2026-12-03; V3 and V4 proposed 2026-12-10)
 
 A proposal for the HEAcit fitting-benchmarking group (next meeting
 10 Dec 2026). The aim is that every code fits **the same files** with **the
@@ -16,7 +16,9 @@ boundary of the allowed range.
 Variant V3 (section 6.2, PROPOSED 2026-12-10) asks the second question: is
 there a line **somewhere in an energy window**? The energy is then a free
 parameter that does not exist under the null, and the look-elsewhere effect
-moves every threshold.
+moves every threshold. Variant V4 (section 6.3, PROPOSED 2026-12-10) frees
+the line width as well, with the energy either known or free, as most
+calorimeter and grating analyses do.
 
 ## 2. Model
 
@@ -25,7 +27,7 @@ moves every threshold.
 | power law | photon index Gamma | 2.0 | variant V1: fixed; V2: free |
 | power law | norm K (ph/cm^2/s/keV at 1 keV) | 0.01 | V1: fixed; V2: free |
 | Gaussian | line energy E0 | per response (below) | V1, V2: fixed at truth; V3: free in a window (section 6.2) |
-| Gaussian | sigma | 300 km/s: sigma = E0 x 300/c | fixed at truth |
+| Gaussian | sigma | 300 km/s: sigma = E0 x 300/c | V1–V3: fixed at truth; V4: free (section 6.3) |
 | Gaussian | line flux F (ph/cm^2/s) | per cell (section 4) | free, F >= 0 |
 
 - The Gaussian is normalised: F is the total photon flux in the line.
@@ -121,7 +123,8 @@ energy row, with elements below 1e-9 dropped.
   stops above the null (section 7).
 - **Variants:** V1 with the continuum fixed at the truth, and V2 with
   Gamma and K free. V1 isolates the line test; V2 is what people actually
-  do. V3 (section 6.2) is V2 with the line energy free.
+  do. V3 (section 6.2) is V2 with the line energy free; V4 (section 6.3)
+  also frees the line width.
 
 ### 6.1 Priors for the Bayesian methods (PROPOSED, 2026-12-04)
 
@@ -206,6 +209,68 @@ line cells measure the power lost to it.
   spectrum, against 2 in V2. The 10 000-realisation null cells are what V3
   needs most, because calibrating a false-alarm rate of 1e−3 is the result.
 
+### 6.3 Variant V4: line width free (PROPOSED, 2026-12-10)
+
+V4 is V2 with the line width free as well as the flux. It has two cases,
+named by what else is free:
+
+| case | line energy | line width | question |
+|---|---|---|---|
+| V4a | fixed at E0 | free | a line at a known energy, of unknown width |
+| V4b | free in the V3 window | free | a line of unknown energy and width |
+
+The files are unchanged: the line is always simulated at E0 with
+sigma = E0 × 300/c, so the null cells give the false-alarm rate of the
+wider search and the line cells the power it costs.
+
+- **Width range:** sigma = E × v/c with v from 0 to 3000 km/s. v = 0 is a
+  delta line (XSPEC's `gaussian` with Sigma = 0). The upper end keeps the
+  line narrow next to the continuum's curvature over the window; a broad
+  line (thousands of km/s, the Fe K region of an AGN) is a different
+  problem and stays out of round 1.
+- **The width does not exist under the null either.** Like E in V3, it is
+  not identifiable at F = 0, so ΔC is no longer ½χ²₁ even at a known
+  energy. For the CCD the width is unresolved over most of the range and
+  V4a should sit close to V2; for the calorimeter and grating it is
+  resolved and V4a carries a look-elsewhere effect of its own, smaller
+  than V3's.
+- **Global maximum:** as in V3, plus a width grid. At each scan energy
+  (V4b) or at E0 (V4a), fit F >= 0 at v = 0, 100, 300, 1000 and 3000 km/s,
+  then free the width (and E in V4b) from the best three grid points and
+  keep the lowest C. Report E_hat and sigma_hat.
+- **Methods:** as in V3. M1 thresholds are calibrated on the null cells.
+  M4, M5 and M8 put a uniform prior on v over 0–3000 km/s (and on E over
+  the window in V4b). M6 refits with the width free. M9 in V4b is the
+  two-dimensional Gross–Vitells correction (Vitells & Gross 2011): the
+  expected Euler characteristic of the excursion set of ΔC(E, sigma) above
+  c0, counted from the null cells' scans. The one-dimensional form, with
+  the width profiled out at each E, is not conservative (measured below).
+  For V4a M9 reports the measured excess over ½χ²₁. M2 and M3 are not run.
+- **Cost:** five widths at every scan energy: about 150 (ccd), 1500 (grat)
+  and 4000 (cal) fits per spectrum in V4b, and 5 in V4a.
+- *Measured 2026-12-10 (NumPy pilot, V1 continuum fixed, null cells at 1e4
+  and 1e5 counts, 10 000 realisations; 5 000 for the calorimeter; grid
+  maxima only, so slightly low).* ΔC thresholds at a false-alarm rate of
+  1e−3 (95% range of the calorimeter values about ±2):
+
+  | response | E and width known | V4a (width free) | V3 (E free) | V4b (both free) |
+  |---|---|---|---|---|
+  | `ccd` | 8.9–9.5 | 9.3–10.3 | 14.2–17.2 | 14.9–17.7 |
+  | `cal` | 8.0–9.6 | 11.9–12.9 | 17.8–21.2 | 21.5–22.4 |
+  | `grat` | 8.6–9.6 | 10.9–11.4 | 18.2–18.6 | 19.8–20.6 |
+
+  - Freeing the width at a known energy costs little for the CCD, whose
+    resolution hides it (false-alarm rate at ΔC = 9 is 0.7–1.7 times
+    ½χ²₁), and a factor 2–3.5 for the calorimeter and grating, still below
+    ½χ²₂.
+  - With both free, the one-dimensional Gross–Vitells correction (N(c0)
+    counted on the width-profiled ΔC(E)) still works for the CCD but
+    underpredicts the false-alarm rate by 1.4–1.9 for the calorimeter and
+    grating, growing with ΔC; its 1e−3 threshold is 0.8–1.6 too low. Hence
+    the two-dimensional form above.
+  - Under the null the best-fit width is mostly at the narrow end
+    (v = 0–100 km/s in 70–85% of realisations).
+
 ## 7. P1 parity check (before any detection numbers)
 
 Every code first reproduces two things on the same files, with the
@@ -244,12 +309,15 @@ Two things the codes did differently, both worth knowing before P3:
 One CSV row per (cell, realisation, variant, method):
 
 `cell, realisation, variant, code, code_version, method, statistic, value,
-p_value, threshold, detected, F_hat, F_lo, F_hi, E_hat, wall_s, n_eval`
+p_value, threshold, detected, F_hat, F_lo, F_hi, E_hat, sigma_hat, wall_s,
+n_eval`
 
 - `value` is the method's own number: dC, F, norm/sigma, P(F > 0), ln B, or
   ELPD difference.
 - `p_value` and `threshold` are filled where the method provides them.
-- `E_hat` is the best-fit line energy in V3 (keV), empty in V1 and V2.
+- `E_hat` is the best-fit line energy in V3 and V4b (keV), empty
+  otherwise; `sigma_hat` is the best-fit line sigma in V4 (keV), empty
+  otherwise.
 - `detected` is the method's verdict at alpha = 0.05, 0.01 and 0.0027 (three
   rows, or three columns: to be agreed).
 
@@ -301,5 +369,7 @@ p_value, threshold, detected, F_hat, F_lo, F_hi, E_hat, wall_s, n_eval`
    cell of a response?
 8. V3 (section 6.2, line energy free): round 1 or round 2? Are the windows
    right (6–7 keV to match the working-group study, or wider: a 1–10 keV
-   window is closer to how residuals are searched in practice)? Should a
-   later variant also free the line width, as most calorimeter analyses do?
+   window is closer to how residuals are searched in practice)?
+9. V4 (section 6.3, line width free): in which round? Is 0–3000 km/s the
+   right width range, and is a uniform prior in v right for M4, M5 and M8
+   (a log-uniform prior needs a lower bound above 0)?
