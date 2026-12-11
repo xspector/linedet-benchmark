@@ -99,6 +99,15 @@ def peaks(c, k=3):
     first = [int(i) for i in order if lm.flat[i]][:k]
     return first + [int(i) for i in order[:k] if i not in first]
 SEARCH = ("V3", "V4a", "V4b")
+SEARCH_CONT = "free"       # --search-cont fixed: V3/V4 on V1's frozen continuum
+STEP_SCALE = 1.0           # --step-scale: scan step x this (checks only)
+
+
+def egrid_of(resp):
+    """(lo, step, n): the scan grid lo + step*[0..n], inside the window."""
+    lo, hi, st = WINDOW[resp]
+    st *= STEP_SCALE
+    return lo, st, int((hi - lo)/st + 1e-9)
 
 
 def seed_for(cell, k, method):
@@ -122,7 +131,8 @@ class Spectrum:
 
     def reset(self):
         c, m = self.cell, self.m
-        free = self.variant != "V1"
+        free = self.variant != "V1" and not (self.variant in SEARCH
+                                             and SEARCH_CONT == "fixed")
         m(P_GAM).values = [c["gamma"], 0.01 if free else -0.01, 0.0, 0.0, 4.0, 4.0]
         m(P_K).values = [c["pl_norm"], 1e-4*c["pl_norm"] if free else -1,
                          c["pl_norm"]/10, c["pl_norm"]/10,
@@ -199,9 +209,7 @@ class Spectrum:
 
     # ------------------------------------------------------ V3/V4 search
     def egrid(self):
-        lo, hi, st = WINDOW[self.cell["response"]]
-        n = int((hi - lo)/st + 1e-9)          # stays inside the window
-        return lo, st, n
+        return egrid_of(self.cell["response"])
 
     def set_line(self, e, sig, efree=False, sfree=False, smax=None):
         """E and sigma at given values, each frozen or free (E within the
@@ -210,7 +218,8 @@ class Spectrum:
         pe, ps = self.m(P_E), self.m(P_SIG)
         if ps.link:
             ps.untie()
-        pe.values = [e, 0.1*st if efree else -1, lo, lo, lo + n*st, lo + n*st]
+        hi = WINDOW[self.cell["response"]][1]
+        pe.values = [e, 0.1*st if efree else -1, lo, lo, hi, hi]
         pe.frozen = not efree
         bot = min(sig, SIG_FLOOR*e)
         top = max(smax if smax is not None else sig, sig)
@@ -227,7 +236,7 @@ class Spectrum:
         lo, st, n = self.egrid()
         c = self.cell
         self.set_line(lo, c["line_sigma"] if v is None else sig_of(lo, v),
-                      efree=True, smax=(lo + n*st)*VELS[-1]/C_KMS)
+                      efree=True, smax=WINDOW[c["response"]][1]*VELS[-1]/C_KMS)
         if v is not None:
             self.m(P_SIG).link = f"{sig_of(1.0, v)!r}*p{P_E}"
         self.setpars(x0)
@@ -250,6 +259,30 @@ class Spectrum:
             if best is None or cc < best[0]:
                 best = (cc, self.pars(), self.m(P_E).values[0],
                         self.m(P_SIG).values[0])
+        return best
+
+    def refine(self, x0, f1, e, sg, efree, sfree):
+        """point_fit with the width bound v <= VELS[-1] at the FITTED E.  A
+        free sigma gets a box up to the window top x VELS[-1]/c; a result
+        beyond E_hat x VELS[-1]/c is replaced by the fit on that edge (sigma
+        linked to E), the constrained optimum when the free one is outside."""
+        lo, st, n = self.egrid()
+        vmax = VELS[-1]/C_KMS
+        r = self.point_fit(x0, f1, e, sg, efree, sfree,
+                           (WINDOW[self.cell["response"]][1] if efree else e)*vmax)
+        if not (sfree and r[3] > r[2]*vmax*(1 + 1e-9)):
+            return r
+        best = None
+        for start in (0.0, f1):
+            self.set_line(r[2], r[2]*vmax, efree, False, None)
+            self.m(P_SIG).link = f"{vmax!r}*p{P_E}"
+            self.setpars(x0)
+            self.line("pos", start)
+            cc = self.fit()
+            if best is None or cc < best[0]:
+                best = (cc, self.pars(), self.m(P_E).values[0],
+                        self.m(P_SIG).values[0])
+        self.m(P_SIG).untie()
         return best
 
     def search(self, fp):
@@ -283,20 +316,20 @@ class Spectrum:
             prof = c0 - grid
             efree, sfree = True, True
         # A free sigma started at the floor stays there: below the
-        # resolution C is flat in sigma, so LM sees no gradient.  A start at
-        # v = 0 gets a twin at the next width of the grid.
+        # resolution C is flat in sigma, and in E inside one response energy
+        # bin, so LM sees no gradient.  A start at v = 0 gets twins at the
+        # next two widths of the grid (100 alone missed by 0.034 on grat null
+        # 1008: from there E went the wrong way).
         starts = []
         for cg, e, v in pts:
-            for vv in ((v,) if v is None else (v, VELS[1]) if v == 0 else (v,)):
+            for vv in ((v,) if v is None else (v,) + VELS[1:3] if v == 0 else (v,)):
                 if (e, vv) not in starts:
                     starts.append((e, vv))
         best = None
         for e, v in starts:
             sg = c["line_sigma"] if v is None else sig_of(e, v)
-            smax = e*VELS[-1]/C_KMS
             for free in (False, True):          # the grid point, then freed
-                r = self.point_fit(x0, f1, e, sg, efree and free,
-                                   sfree and free, smax)
+                r = self.refine(x0, f1, e, sg, efree and free, sfree and free)
                 if best is None or r[0] < best[0]:
                     best = r
         c1, x1, eh, sh = best
@@ -562,7 +595,14 @@ def main():
                     help="M6/M7: criticalDelta for the simulation refits")
     ap.add_argument("--scan-crit", type=float, default=1e-3,
                     help="V3/V4: criticalDelta for the grid fits")
+    ap.add_argument("--search-cont", choices=("free", "fixed"), default="free",
+                    help="V3/V4 continuum: free as in V2 (the spec), or "
+                         "frozen at the truth as in V1 (parity checks)")
+    ap.add_argument("--step-scale", type=float, default=1.0,
+                    help="V3/V4: scan step x this (0.5 halves it; checks only)")
     o = ap.parse_args()
+    global SEARCH_CONT, STEP_SCALE
+    SEARCH_CONT, STEP_SCALE = o.search_cont, o.step_scale
 
     data = os.path.abspath(o.data)
     o.out = os.path.abspath(o.out)
@@ -607,8 +647,9 @@ def main():
             return
         old = dict(np.load(pfile)) if os.path.exists(pfile) else {}
         old.update(prof)
-        for r, (lo, hi, st) in WINDOW.items():
-            old[f"egrid_{r}"] = lo + st*np.arange(int((hi - lo)/st + 1e-9) + 1)
+        for r in WINDOW:
+            lo, st, n = egrid_of(r)
+            old[f"egrid_{r}"] = lo + st*np.arange(n + 1)
         old["vels"] = np.array(VELS)
         tmpf = pfile + ".tmp.npz"
         np.savez_compressed(tmpf, **old)
